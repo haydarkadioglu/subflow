@@ -277,22 +277,22 @@ export function buildFallbackGuideCues(title: string): SubtitleCue[] {
       id: 0,
       start: 0,
       end: 6,
-      text: `Could not auto-fetch captions for "${title}".`,
-      translation: 'YouTube restricted automatic captions for this video.',
+      text: `YouTube blocked automatic caption fetching from this server for "${title}".`,
+      translation: 'YouTube blocks datacenter IPs (like Vercel/AWS) with a bot check.',
     },
     {
       id: 1,
       start: 6.5,
       end: 13,
-      text: 'You can upload any .SRT or .VTT subtitle file using the Upload button below the video.',
-      translation: 'Or click one of the curated videos on the Home page to try instant synced subtitles.',
+      text: 'Upload any .SRT or .VTT subtitle file using the SRT button below the video.',
+      translation: 'Once uploaded, every line syncs and translates automatically.',
     },
     {
       id: 2,
       start: 13.5,
       end: 20,
-      text: 'Once loaded, every line highlights in sync with playback and translates into your chosen language.',
-      translation: 'Click any word to translate it and save it to your local Vocabulary list.',
+      text: 'To auto-fetch all YouTube links on Vercel, add a SUPADATA_API_KEY environment variable.',
+      translation: 'Or try any of the 3 curated demo videos on the Home page (real synced captions included).',
     },
   ];
 }

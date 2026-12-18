@@ -138,6 +138,60 @@ export default async function handler(req: ReqLike, res: ResLike) {
   let bestMeta = { title: '', author: '', duration: 0 };
   const diagnostics: Array<{ client: string; status?: string; tracks: number; cues: number; reason?: string }> = [];
 
+  // Optional: Supadata Transcript API bypasses YouTube datacenter IP blocks on Vercel
+  // Set SUPADATA_API_KEY in Vercel Environment Variables to enable for all YouTube links.
+  const supadataKey = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.SUPADATA_API_KEY;
+  if (supadataKey) {
+    try {
+      const sdRes = await fetch(
+        `https://api.supadata.ai/v1/youtube/transcript?videoId=${encodeURIComponent(videoId)}${
+          preferredLang ? `&lang=${encodeURIComponent(preferredLang)}` : ''
+        }`,
+        { headers: { 'x-api-key': supadataKey } }
+      );
+      if (sdRes.ok) {
+        const sdData = (await sdRes.json()) as {
+          lang?: string;
+          content?: Array<{ text: string; offset: number; duration: number }>;
+        };
+        const items = Array.isArray(sdData.content) ? sdData.content : [];
+        if (items.length > 0) {
+          const cues = items.map((item, idx) => {
+            const startSec = Number(((item.offset || 0) / 1000).toFixed(2));
+            const endSec = Number((((item.offset || 0) + (item.duration || 3000)) / 1000).toFixed(2));
+            return { id: idx, start: startSec, end: endSec, text: decodeHtmlEntities(item.text || '') };
+          }).filter((c) => c.text.length > 0);
+          if (cues.length > 0) {
+            res.statusCode = 200;
+            res.end(
+              JSON.stringify({
+                videoId,
+                title: '',
+                author: '',
+                duration: Math.ceil(cues[cues.length - 1].end),
+                language: sdData.lang || preferredLang || 'en',
+                availableLanguages: [{ code: sdData.lang || 'en', name: sdData.lang || 'en', isAuto: false }],
+                cues,
+                source: 'youtube-manual',
+                clientUsed: 'SUPADATA',
+              })
+            );
+            return;
+          }
+        }
+      } else {
+        diagnostics.push({ client: 'SUPADATA', tracks: 0, cues: 0, reason: `HTTP ${sdRes.status}` });
+      }
+    } catch (err) {
+      diagnostics.push({
+        client: 'SUPADATA',
+        tracks: 0,
+        cues: 0,
+        reason: err instanceof Error ? err.message : 'Supadata failed',
+      });
+    }
+  }
+
   for (const client of INNERTUBE_CLIENTS) {
     try {
       const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {

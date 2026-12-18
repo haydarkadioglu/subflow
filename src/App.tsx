@@ -278,7 +278,26 @@ export function App() {
     }));
 
     const existing = history.find((h) => h.videoId === sample.videoId);
-    const liveRes = await fetchTranscriptFromApi(sample.videoId);
+    // 1. Prefer bundled static real YouTube captions (/demos/<id>.json) so demos work 100% on Vercel
+    let liveRes: Awaited<ReturnType<typeof fetchTranscriptFromApi>> = {
+      videoId: sample.videoId,
+      cues: [],
+      source: 'none',
+    };
+    try {
+      const staticRes = await fetch(`/demos/${sample.videoId}.json`);
+      if (staticRes.ok) {
+        const staticData = await staticRes.json();
+        if (Array.isArray(staticData?.cues) && staticData.cues.length > 0) {
+          liveRes = staticData;
+        }
+      }
+    } catch {
+      // ignore and fall back to /api/transcript
+    }
+    if (!liveRes.cues.length) {
+      liveRes = await fetchTranscriptFromApi(sample.videoId);
+    }
     if (signal.cancelled) return;
 
     let record: VideoRecord;
