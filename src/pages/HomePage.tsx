@@ -4,6 +4,7 @@ import {
   Bookmark,
   ClipboardPaste,
   Clock,
+  Flame,
   Globe2,
   Play,
   PlaySquare,
@@ -14,7 +15,7 @@ import {
 import { Dropdown } from '../components/Dropdown';
 import { TARGET_LANGUAGES, getLanguageByCode } from '../data/languages';
 import { SAMPLE_VIDEOS, type SampleVideoDef } from '../data/samples';
-import type { VideoRecord } from '../types';
+import type { StudyStats, VideoRecord } from '../types';
 import { formatTime } from '../utils/youtube';
 import { parseMediaUrl, SUPPORTED_SOURCES } from '../utils/media';
 
@@ -27,6 +28,7 @@ interface HomePageProps {
   onResumeVideo: (video: VideoRecord) => void;
   historyCount: number;
   vocabCount: number;
+  studyStats: StudyStats;
   onOpenLibrary: () => void;
 }
 
@@ -39,6 +41,7 @@ export function HomePage({
   onResumeVideo,
   historyCount,
   vocabCount,
+  studyStats,
   onOpenLibrary,
 }: HomePageProps) {
   const [urlInput, setUrlInput] = useState('');
@@ -74,16 +77,18 @@ export function HomePage({
       ? Math.min(100, Math.round((lastVideo.lastTime / lastVideo.duration) * 100))
       : 0;
 
+  const minutesToday = Math.floor(studyStats.todayWatchSeconds / 60);
+
   return (
     <div className="mx-auto max-w-6xl px-4 pb-32 pt-10 sm:px-6 sm:pt-16">
-      {/* Hero Section */}
-      <section className="mx-auto max-w-3xl text-center">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-sm">
+      {/* Hero Section with subtle ambient glow */}
+      <section className="hero-ambient mx-auto max-w-3xl text-center">
+        <div className="relative z-10 inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-elevated)]/85 glass-card px-3.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-sm">
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
           <span>Spotify-style synced dual subtitles · No login required</span>
         </div>
 
-        <h1 className="font-display mt-6 text-4xl font-extrabold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl leading-[1.08]">
+        <h1 className="relative z-10 font-display mt-6 text-4xl font-extrabold tracking-tight text-[var(--text)] sm:text-5xl lg:text-6xl leading-[1.08]">
           Learn any language from{' '}
           <span
             className="bg-clip-text text-transparent"
@@ -96,13 +101,33 @@ export function HomePage({
           , line by line.
         </h1>
 
-        <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
+        <p className="relative z-10 mx-auto mt-4 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)] sm:text-lg">
           Paste a YouTube, Vimeo, PeerTube, Internet Archive, Dailymotion, or direct MP4 link to
           watch with synced bilingual subtitles. Click any sentence to seek or save words locally.
         </p>
 
-        {/* Main YouTube URL Input Box */}
-        <form onSubmit={handleSubmit} className="mt-9">
+        {/* Daily Streak & Local Study Stats */}
+        {(studyStats.streakDays > 0 || vocabCount > 0 || historyCount > 0) && (
+          <div className="relative z-10 mt-6 inline-flex flex-wrap items-center justify-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)]/80 glass-card px-4 py-2 text-xs text-[var(--text-secondary)] shadow-sm">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-400">
+              <Flame className="h-3.5 w-3.5" />
+              {Math.max(1, studyStats.streakDays)}-day streak
+            </span>
+            <span className="text-[var(--border-strong)]">·</span>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+              {minutesToday} min watched today
+            </span>
+            <span className="text-[var(--border-strong)]">·</span>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Bookmark className="h-3.5 w-3.5 text-[var(--success)]" />
+              {vocabCount} {vocabCount === 1 ? 'word' : 'words'} saved
+            </span>
+          </div>
+        )}
+
+        {/* Main Video URL Input Box */}
+        <form onSubmit={handleSubmit} className="relative z-10 mt-8">
           <div className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-2.5 shadow-xl shadow-black/5 sm:flex-row sm:items-center focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] transition-all">
             <div className="flex flex-1 items-center gap-2.5 px-2.5">
               <PlaySquare className="h-5 w-5 shrink-0 text-rose-500" />

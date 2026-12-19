@@ -1,16 +1,18 @@
-import type { AppSettings, LocalBackupData, VideoRecord, VocabWord } from '../types';
+import type { AppSettings, LocalBackupData, StudyStats, VideoRecord, VocabWord } from '../types';
 
 const COOKIE_CONSENT = 'subflow_consent';
 const COOKIE_THEME = 'subflow_theme';
 const COOKIE_LANG = 'subflow_lang';
 const COOKIE_LAST_VIDEO = 'subflow_last_video';
 const COOKIE_LAST_TIME = 'subflow_last_time';
+const COOKIE_STREAK = 'subflow_streak';
 
 const KEY_HISTORY = 'subflow_history_v1';
 const KEY_SAVED = 'subflow_saved_v1';
 const KEY_VOCAB = 'subflow_vocab_v1';
 const KEY_SETTINGS = 'subflow_settings_v1';
 const KEY_TRANSLATION_CACHE = 'subflow_tr_cache_v1';
+const KEY_STATS = 'subflow_stats_v1';
 
 const MAX_HISTORY = 15;
 
@@ -18,10 +20,83 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   targetLang: 'tr',
   displayMode: 'bilingual',
+  blurTranslation: false,
   fontSize: 16,
   autoScroll: true,
   playbackRate: 1,
 };
+
+function getTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getYesterdayIso(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export function loadStudyStats(): StudyStats {
+  const today = getTodayIso();
+  try {
+    const raw = localStorage.getItem(KEY_STATS);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<StudyStats>;
+      const sameDay = parsed.todayDate === today;
+      const isStreakAlive =
+        parsed.lastStudyDate === today || parsed.lastStudyDate === getYesterdayIso();
+      return {
+        streakDays: isStreakAlive ? Number(parsed.streakDays || 0) : 0,
+        lastStudyDate: parsed.lastStudyDate || '',
+        todayDate: today,
+        todayWatchSeconds: sameDay ? Number(parsed.todayWatchSeconds || 0) : 0,
+        totalWatchSeconds: Number(parsed.totalWatchSeconds || 0),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    streakDays: 0,
+    lastStudyDate: '',
+    todayDate: today,
+    todayWatchSeconds: 0,
+    totalWatchSeconds: 0,
+  };
+}
+
+export function recordStudySeconds(prev: StudyStats, deltaSeconds: number): StudyStats {
+  const today = getTodayIso();
+  const yesterday = getYesterdayIso();
+  const safeDelta = Math.max(0, Math.min(deltaSeconds, 10));
+
+  let streakDays = prev.streakDays;
+  if (prev.lastStudyDate === today) {
+    streakDays = Math.max(1, prev.streakDays);
+  } else if (prev.lastStudyDate === yesterday) {
+    streakDays = prev.streakDays + 1;
+  } else {
+    streakDays = 1;
+  }
+
+  const next: StudyStats = {
+    streakDays,
+    lastStudyDate: today,
+    todayDate: today,
+    todayWatchSeconds: (prev.todayDate === today ? prev.todayWatchSeconds : 0) + safeDelta,
+    totalWatchSeconds: prev.totalWatchSeconds + safeDelta,
+  };
+
+  if (canPersist()) {
+    setCookie(COOKIE_STREAK, String(next.streakDays), 365);
+    try {
+      localStorage.setItem(KEY_STATS, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  }
+  return next;
+}
 
 export type ConsentStatus = 'unset' | 'accepted' | 'declined';
 
@@ -222,14 +297,14 @@ export function getStorageSizeBytes(): number {
 }
 
 export function clearAllLocalData(): void {
-  [KEY_HISTORY, KEY_SAVED, KEY_VOCAB, KEY_SETTINGS, KEY_TRANSLATION_CACHE].forEach((k) => {
+  [KEY_HISTORY, KEY_SAVED, KEY_VOCAB, KEY_SETTINGS, KEY_TRANSLATION_CACHE, KEY_STATS].forEach((k) => {
     try {
       localStorage.removeItem(k);
     } catch {
       // ignore
     }
   });
-  [COOKIE_THEME, COOKIE_LANG, COOKIE_LAST_VIDEO, COOKIE_LAST_TIME].forEach(deleteCookie);
+  [COOKIE_THEME, COOKIE_LANG, COOKIE_LAST_VIDEO, COOKIE_LAST_TIME, COOKIE_STREAK].forEach(deleteCookie);
 }
 
 export function buildBackupPayload(

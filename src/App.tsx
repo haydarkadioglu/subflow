@@ -12,7 +12,9 @@ import {
   loadHistory,
   loadSavedIds,
   loadSettings,
+  loadStudyStats,
   loadVocab,
+  recordStudySeconds,
   saveHistory,
   saveLastPlaybackCookie,
   saveSavedIds,
@@ -35,6 +37,7 @@ import type {
   LibraryTab,
   LocalBackupData,
   PageRoute,
+  StudyStats,
   SubtitleCue,
   VideoRecord,
   VocabWord,
@@ -59,6 +62,7 @@ export function App() {
   const [history, setHistory] = useState<VideoRecord[]>(() => loadHistory());
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedIds());
   const [vocab, setVocab] = useState<VocabWord[]>(() => loadVocab());
+  const [studyStats, setStudyStats] = useState<StudyStats>(() => loadStudyStats());
 
   const [route, setRoute] = useState<PageRoute>('home');
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('history');
@@ -168,6 +172,7 @@ export function App() {
     (videoId: string, time: number, duration: number) => {
       if (consent === 'accepted') {
         saveLastPlaybackCookie(videoId, time);
+        setStudyStats((prev) => recordStudySeconds(prev, 2));
       }
       setActiveVideo((prev) =>
         prev && prev.videoId === videoId
@@ -221,6 +226,31 @@ export function App() {
     setVocab((prev) => {
       const next = prev.filter((w) => w.id !== id);
       if (consent === 'accepted') saveVocab(next);
+      return next;
+    });
+  };
+
+  const handleReviewVocab = (id: string, mastered: boolean) => {
+    setVocab((prev) => {
+      const next = prev.map((w) =>
+        w.id === id ? { ...w, mastered, reviewCount: (w.reviewCount || 0) + 1 } : w
+      );
+      if (consent === 'accepted') saveVocab(next);
+      return next;
+    });
+  };
+
+  const handleToggleVideoTag = (videoId: string, tag: string) => {
+    setHistory((prev) => {
+      const next = prev.map((v) => {
+        if (v.videoId !== videoId) return v;
+        const currentTags = v.tags || [];
+        const tags = currentTags.includes(tag)
+          ? currentTags.filter((t) => t !== tag)
+          : [...currentTags, tag];
+        return { ...v, tags };
+      });
+      if (consent === 'accepted') saveHistory(next);
       return next;
     });
   };
@@ -661,6 +691,7 @@ export function App() {
             onResumeVideo={(v) => handleResumeVideo(v)}
             historyCount={history.length}
             vocabCount={vocab.length}
+            studyStats={studyStats}
             onOpenLibrary={() => {
               setLibraryTab('history');
               setRoute('library');
@@ -701,6 +732,8 @@ export function App() {
             onDeleteHistoryItem={handleDeleteHistoryItem}
             onClearHistory={handleClearHistory}
             onDeleteVocab={handleDeleteVocab}
+            onReviewVocab={handleReviewVocab}
+            onToggleVideoTag={handleToggleVideoTag}
             onUpdateConsent={handleUpdateConsent}
             onImportBackup={handleImportBackup}
             onClearAllData={handleClearAllData}

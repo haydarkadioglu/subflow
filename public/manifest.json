@@ -1,0 +1,17 @@
+{
+  "name": "SubFlow — Synced Bilingual Subtitles",
+  "short_name": "SubFlow",
+  "description": "Learn languages from any video with Spotify-style synced bilingual subtitles.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d13",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

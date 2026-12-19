@@ -3,6 +3,9 @@ import {
   ArrowLeft,
   Bookmark,
   Check,
+  Eye,
+  EyeOff,
+  Keyboard,
   LocateFixed,
   Loader2,
   Maximize2,
@@ -158,6 +161,7 @@ export function PlayerPage({
   const [searchQuery, setSearchQuery] = useState('');
   const [wordLookup, setWordLookup] = useState<WordLookupState | null>(null);
   const [justSavedWord, setJustSavedWord] = useState<string | null>(null);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   isPlayingRef.current = isPlaying;
 
@@ -530,6 +534,45 @@ export function PlayerPage({
     window.setTimeout(() => setJustSavedWord(null), 1600);
   };
 
+  // Keyboard shortcuts: Space (play/pause), ← / → (prev/next cue), R (replay cue), H (blur/reveal translation)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (video.cues.length > 0) {
+          const prevIdx = Math.max(0, (activeCueIndex === -1 ? 0 : activeCueIndex) - 1);
+          seekTo(video.cues[prevIdx].start);
+        }
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (video.cues.length > 0) {
+          const nextIdx = Math.min(video.cues.length - 1, activeCueIndex + 1);
+          seekTo(video.cues[nextIdx].start);
+        }
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        if (activeCueRef.current) {
+          seekTo(activeCueRef.current.start);
+        }
+      } else if (e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        onUpdateSettings({ blurTranslation: !settings.blurTranslation });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCueIndex, video.cues, settings.blurTranslation, isPlaying, isDirectVideo, isYouTube, isGenericEmbed, syncOffset]);
+
   const handleSubtitleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -831,6 +874,17 @@ export function PlayerPage({
                   SRT
                 </button>
                 <button
+                  onClick={() => setShowShortcuts((v) => !v)}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    showShortcuts
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--bg-soft)] text-[var(--text-secondary)] hover:text-[var(--text)]'
+                  }`}
+                  title="Keyboard shortcuts (Space, ←, →, R, H)"
+                >
+                  <Keyboard className="h-3.5 w-3.5" />
+                </button>
+                <button
                   onClick={handleFullscreen}
                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg-soft)] text-[var(--text-secondary)] hover:text-[var(--text)] cursor-pointer"
                   title="Toggle fullscreen"
@@ -846,6 +900,15 @@ export function PlayerPage({
                 />
               </div>
             </div>
+
+            {showShortcuts && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg-soft)]/70 px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">Space</kbd> Play/Pause</span>
+                <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">←</kbd> / <kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">→</kbd> Prev/Next line</span>
+                <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">R</kbd> Replay line</span>
+                <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">H</kbd> Blur/Reveal translation</span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -884,6 +947,26 @@ export function PlayerPage({
                     label: `${l.flag} ${l.name}`,
                   }))}
                 />
+
+                <button
+                  onClick={() => onUpdateSettings({ blurTranslation: !settings.blurTranslation })}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+                    settings.blurTranslation
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border)] bg-[var(--bg-soft)] text-[var(--text-muted)]'
+                  }`}
+                  title={
+                    settings.blurTranslation
+                      ? 'Blur translation ON — hover a line or press H to reveal'
+                      : 'Blur translation for listening practice (H)'
+                  }
+                >
+                  {settings.blurTranslation ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  )}
+                </button>
 
                 <button
                   onClick={() => setHoverPauseEnabled((v) => !v)}
@@ -1086,9 +1169,9 @@ export function PlayerPage({
                     else cueRefs.current.delete(cue.id);
                   }}
                   onClick={() => seekTo(cue.start)}
-                  className={`group relative cursor-pointer rounded-xl border-l-[3px] px-4 py-3 transition-all duration-200 ${
+                  className={`cue-card group relative cursor-pointer rounded-xl border-l-[3px] px-4 py-3 transition-all duration-200 ${
                     isActive
-                      ? 'border-l-[var(--active-line-border)] bg-[var(--active-line-bg)] opacity-100 shadow-sm'
+                      ? 'cue-active-glow border-l-[var(--active-line-border)] bg-[var(--active-line-bg)] opacity-100'
                       : 'border-l-transparent hover:bg-[var(--bg-soft)] opacity-60 hover:opacity-95'
                   }`}
                 >
@@ -1137,6 +1220,8 @@ export function PlayerPage({
                   {settings.displayMode !== 'original' && (
                     <p
                       className={`mt-1.5 leading-relaxed ${
+                        settings.blurTranslation ? 'translation-blurred' : ''
+                      } ${
                         settings.displayMode === 'translation'
                           ? 'text-[var(--text)] font-medium'
                           : isActive

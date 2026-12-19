@@ -37,6 +37,7 @@ export interface VideoRecord {
   lastTime: number;
   lastWatchedAt: number;
   saved: boolean;
+  tags?: string[];
   transcriptSource: 'sample' | 'youtube-manual' | 'youtube-auto' | 'uploaded' | 'fallback';
 }
 
@@ -52,6 +53,16 @@ export interface VocabWord {
   sourceLang: string;
   targetLang: string;
   createdAt: number;
+  mastered?: boolean;
+  reviewCount?: number;
+}
+
+export interface StudyStats {
+  streakDays: number;
+  lastStudyDate: string;
+  todayDate: string;
+  todayWatchSeconds: number;
+  totalWatchSeconds: number;
 }
 
 export interface ImportProgressState {
@@ -70,6 +81,7 @@ export interface AppSettings {
   theme: ThemeMode;
   targetLang: string;
   displayMode: DisplayMode;
+  blurTranslation?: boolean;
   fontSize: number; // 14 - 22
   autoScroll: boolean;
   playbackRate: number;

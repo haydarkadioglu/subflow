@@ -6,8 +6,12 @@ import {
   Clock,
   Cookie,
   Download,
+  Layers,
   Play,
+  RotateCcw,
   Search,
+  Sparkles,
+  Tag,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -34,10 +38,14 @@ interface LibraryPageProps {
   onDeleteHistoryItem: (videoId: string) => void;
   onClearHistory: () => void;
   onDeleteVocab: (id: string) => void;
+  onReviewVocab: (id: string, mastered: boolean) => void;
+  onToggleVideoTag: (videoId: string, tag: string) => void;
   onUpdateConsent: (status: ConsentStatus) => void;
   onImportBackup: (data: LocalBackupData) => void;
   onClearAllData: () => void;
 }
+
+const PRESET_TAGS = ['Tech', 'TED', 'Daily', 'Listening', 'Science', 'Podcast'];
 
 export function LibraryPage({
   activeTab,
@@ -52,12 +60,18 @@ export function LibraryPage({
   onDeleteHistoryItem,
   onClearHistory,
   onDeleteVocab,
+  onReviewVocab,
+  onToggleVideoTag,
   onUpdateConsent,
   onImportBackup,
   onClearAllData,
 }: LibraryPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [selectedTag, setSelectedTag] = useState<string>('All');
+  const [vocabView, setVocabView] = useState<'list' | 'flashcards'>('list');
+  const [cardIndex, setCardIndex] = useState(0);
+  const [cardFlipped, setCardFlipped] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const savedVideos = useMemo(
@@ -75,11 +89,16 @@ export function LibraryPage({
 
   const filteredSaved = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return savedVideos;
-    return savedVideos.filter(
-      (v) => v.title.toLowerCase().includes(q) || v.channel.toLowerCase().includes(q)
-    );
-  }, [savedVideos, searchQuery]);
+    return savedVideos.filter((v) => {
+      const matchesTag = selectedTag === 'All' || (v.tags || []).includes(selectedTag);
+      const matchesQuery =
+        !q || v.title.toLowerCase().includes(q) || v.channel.toLowerCase().includes(q);
+      return matchesTag && matchesQuery;
+    });
+  }, [savedVideos, searchQuery, selectedTag]);
+
+  const masteredCount = useMemo(() => vocab.filter((w) => w.mastered).length, [vocab]);
+  const currentCard = vocab.length > 0 ? vocab[cardIndex % vocab.length] : null;
 
   const filteredVocab = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -207,6 +226,28 @@ export function LibraryPage({
               {video.cues.length} lines
             </span>
           </div>
+          {activeTab === 'saved' && (
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <Tag className="h-3 w-3 text-[var(--text-muted)]" />
+              {PRESET_TAGS.map((tag) => {
+                const active = (video.tags || []).includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => onToggleVideoTag(video.videoId, tag)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'border border-[var(--border)] bg-[var(--bg-soft)] text-[var(--text-muted)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 self-end sm:self-center">
@@ -317,15 +358,37 @@ export function LibraryPage({
 
       {/* SAVED TAB */}
       {activeTab === 'saved' && (
-        <div className="mt-6 space-y-3">
+        <div className="mt-6 space-y-4">
+          {savedVideos.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {['All', ...PRESET_TAGS].map((tag) => (
+                <button
+                  key={tag}
+                  onClick={() => setSelectedTag(tag)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                    selectedTag === tag
+                      ? 'bg-[var(--accent)] text-white shadow-sm'
+                      : 'border border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text)]'
+                  }`}
+                >
+                  {tag}
+                </button>
+              ))}
+            </div>
+          )}
+
           {filteredSaved.length > 0 ? (
-            filteredSaved.map(renderVideoCard)
+            <div className="space-y-3">{filteredSaved.map(renderVideoCard)}</div>
           ) : (
             <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-elevated)] p-12 text-center">
               <Bookmark className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
-              <h3 className="mt-3 text-sm font-semibold text-[var(--text)]">No saved videos</h3>
+              <h3 className="mt-3 text-sm font-semibold text-[var(--text)]">
+                {savedVideos.length > 0 ? `No saved videos tagged "${selectedTag}"` : 'No saved videos'}
+              </h3>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
-                Click the bookmark icon on any video in the Player or History to keep it here.
+                {savedVideos.length > 0
+                  ? 'Select another tag or click a tag pill on a saved video.'
+                  : 'Click the bookmark icon on any video in the Player or History to keep it here.'}
               </p>
             </div>
           )}
@@ -336,10 +399,39 @@ export function LibraryPage({
       {activeTab === 'vocab' && (
         <div className="mt-6">
           {vocab.length > 0 && (
-            <div className="mb-4 flex items-center justify-between">
-              <span className="text-xs text-[var(--text-muted)]">
-                {filteredVocab.length} saved {filteredVocab.length === 1 ? 'word' : 'words'}
-              </span>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-xl border border-[var(--border)] bg-[var(--bg-elevated)] p-1 text-xs font-medium">
+                  <button
+                    onClick={() => setVocabView('list')}
+                    className={`rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+                      vocabView === 'list'
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    Word List
+                  </button>
+                  <button
+                    onClick={() => {
+                      setVocabView('flashcards');
+                      setCardFlipped(false);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition-colors cursor-pointer ${
+                      vocabView === 'flashcards'
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text)]'
+                    }`}
+                  >
+                    <Layers className="h-3.5 w-3.5" />
+                    Flashcards
+                  </button>
+                </div>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {masteredCount}/{vocab.length} mastered
+                </span>
+              </div>
+
               <button
                 onClick={handleExportVocabCsv}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text)] hover:border-[var(--accent)] transition-colors cursor-pointer"
@@ -349,7 +441,87 @@ export function LibraryPage({
             </div>
           )}
 
-          {filteredVocab.length > 0 ? (
+          {vocab.length > 0 && vocabView === 'flashcards' && currentCard ? (
+            <div className="mx-auto max-w-xl py-2">
+              <div className="mb-3 flex items-center justify-between text-xs text-[var(--text-muted)]">
+                <span>
+                  Card {(cardIndex % vocab.length) + 1} of {vocab.length}
+                </span>
+                <span className="tabular-nums">
+                  {Math.round((masteredCount / Math.max(1, vocab.length)) * 100)}% mastered
+                </span>
+              </div>
+              <div className="mb-5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-soft)]">
+                <div
+                  className="h-full rounded-full bg-[var(--success)] transition-all duration-300"
+                  style={{ width: `${(masteredCount / Math.max(1, vocab.length)) * 100}%` }}
+                />
+              </div>
+
+              <div
+                className="flashcard-scene cursor-pointer"
+                onClick={() => setCardFlipped((f) => !f)}
+              >
+                <div className={`flashcard-inner min-h-[260px] ${cardFlipped ? 'is-flipped' : ''}`}>
+                  {/* Front */}
+                  <div className="flashcard-face absolute inset-0 flex flex-col items-center justify-center rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-8 text-center shadow-xl">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-3 py-1 text-[11px] font-semibold text-[var(--accent)]">
+                      <Sparkles className="h-3 w-3" /> Tap card to reveal translation
+                    </span>
+                    <h3 className="font-display mt-5 text-3xl font-extrabold text-[var(--text)]">
+                      {currentCard.word}
+                    </h3>
+                    <p className="mt-4 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
+                      “{currentCard.sentence}”
+                    </p>
+                  </div>
+
+                  {/* Back */}
+                  <div className="flashcard-face flashcard-back absolute inset-0 flex flex-col items-center justify-center rounded-3xl border border-[var(--accent)]/50 bg-[var(--bg-elevated)] p-8 text-center shadow-xl">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                      Translation
+                    </span>
+                    <h3 className="font-display mt-3 text-3xl font-extrabold text-[var(--accent)]">
+                      {currentCard.translation}
+                    </h3>
+                    {currentCard.sentenceTranslation && (
+                      <p className="mt-4 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
+                        {currentCard.sentenceTranslation}
+                      </p>
+                    )}
+                    <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+                      {currentCard.videoTitle} · {formatTime(currentCard.timestamp)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 flex items-center justify-center gap-3">
+                <button
+                  onClick={() => {
+                    onReviewVocab(currentCard.id, false);
+                    setCardFlipped(false);
+                    setCardIndex((i) => i + 1);
+                  }}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-5 text-sm font-semibold text-rose-400 hover:bg-rose-500 hover:text-white transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Review Again
+                </button>
+                <button
+                  onClick={() => {
+                    onReviewVocab(currentCard.id, true);
+                    setCardFlipped(false);
+                    setCardIndex((i) => i + 1);
+                  }}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-[var(--success)] px-5 text-sm font-semibold text-slate-950 hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  I Know It
+                </button>
+              </div>
+            </div>
+          ) : filteredVocab.length > 0 ? (
             <div className="grid gap-3 sm:grid-cols-2">
               {filteredVocab.map((w) => {
                 const parentVideo = history.find((v) => v.videoId === w.videoId);
@@ -360,12 +532,17 @@ export function LibraryPage({
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="text-base font-bold text-[var(--text)]">{w.word}</span>
-                          <span className="mx-2 text-[var(--text-muted)]">→</span>
+                          <span className="text-[var(--text-muted)]">→</span>
                           <span className="text-sm font-semibold text-[var(--accent)]">
                             {w.translation}
                           </span>
+                          {w.mastered && (
+                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-400">
+                              Mastered
+                            </span>
+                          )}
                         </div>
                         <button
                           onClick={() => onDeleteVocab(w.id)}
