@@ -345,7 +345,17 @@ export function HomePage({
           <Globe2 className="h-3.5 w-3.5" />
           <span>SubFlow — Built for calm, distraction-free language learning.</span>
         </div>
-        <span>Works seamlessly on Vercel &amp; Netlify</span>
+        <span>
+          Developed by{' '}
+          <a
+            href="https://notiral.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition-colors"
+          >
+            Notiral Studio
+          </a>
+        </span>
       </footer>
     </div>
   );
