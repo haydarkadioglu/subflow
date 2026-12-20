@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   Bookmark,
   Check,
+  Columns2,
   Eye,
   EyeOff,
   Keyboard,
@@ -11,6 +12,7 @@ import {
   Maximize2,
   Minus,
   MousePointerClick,
+  PanelRight,
   Pause,
   Play,
   Plus,
@@ -18,6 +20,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Subtitles,
   Timer,
   Upload,
   Volume2,
@@ -25,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { Dropdown } from '../components/Dropdown';
-import type { AppSettings, DisplayMode, SubtitleCue, VideoRecord, VocabWord } from '../types';
+import type { AppSettings, DisplayMode, PlayerLayoutMode, SubtitleCue, VideoRecord, VocabWord } from '../types';
 import { TARGET_LANGUAGES, getLanguageByCode } from '../data/languages';
 import { formatTime, parseSubtitleFile, translateCueChunk, translateTextDetailed } from '../utils/youtube';
 import { getPlatformLabel } from '../utils/media';
@@ -166,6 +169,16 @@ export function PlayerPage({
   const [wordLookup, setWordLookup] = useState<WordLookupState | null>(null);
   const [justSavedWord, setJustSavedWord] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+
+  const layoutMode: PlayerLayoutMode = settings.playerLayout || 'split';
+  const isSideFull = layoutMode === 'side-full';
+  const isOverlayMode = layoutMode === 'overlay';
+
+  const cycleLayoutMode = () => {
+    const order: PlayerLayoutMode[] = ['split', 'side-full', 'overlay'];
+    const next = order[(order.indexOf(layoutMode) + 1) % order.length];
+    onUpdateSettings({ playerLayout: next });
+  };
 
   isPlayingRef.current = isPlaying;
 
@@ -634,12 +647,18 @@ export function PlayerPage({
       } else if (e.key.toLowerCase() === 'h') {
         e.preventDefault();
         onUpdateSettings({ blurTranslation: !settings.blurTranslation });
+      } else if (e.key.toLowerCase() === 'm') {
+        e.preventDefault();
+        cycleLayoutMode();
+      } else if (e.key === 'Escape' && isSideFull) {
+        e.preventDefault();
+        onUpdateSettings({ playerLayout: 'split' });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCueIndex, video.cues, settings.blurTranslation, isPlaying, isDirectVideo, isYouTube, isGenericEmbed, syncOffset]);
+  }, [activeCueIndex, video.cues, settings.blurTranslation, layoutMode, isPlaying, isDirectVideo, isYouTube, isGenericEmbed, syncOffset]);
 
   const handleSubtitleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -670,16 +689,70 @@ export function PlayerPage({
   const targetLang = getLanguageByCode(settings.targetLang);
 
   return (
-    <div className="mx-auto max-w-[1680px] px-3 py-2.5 sm:px-4 lg:py-3">
-      {/* Compact top bar */}
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <button
-          onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Home
-        </button>
+    <div
+      className={
+        isSideFull
+          ? 'fixed inset-0 z-50 flex flex-col bg-[#07090e] p-2.5 sm:p-3'
+          : 'mx-auto max-w-[1680px] px-3 py-2.5 sm:px-4 lg:py-3'
+      }
+    >
+      {/* Compact top bar with Layout Mode Switcher */}
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={isSideFull ? () => onUpdateSettings({ playerLayout: 'split' }) : onBack}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+          >
+            {isSideFull ? <X className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
+            {isSideFull ? 'Exit Full' : 'Back to Home'}
+          </button>
+
+          {/* 3-Mode Layout Switcher */}
+          <div
+            className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] p-0.5 text-[11px] font-medium"
+            title="Switch viewing mode (M)"
+          >
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ playerLayout: 'split' })}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+                layoutMode === 'split'
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text)]'
+              }`}
+              title="Split view (video + transcript)"
+            >
+              <Columns2 className="h-3 w-3" />
+              <span className="hidden sm:inline">Split</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ playerLayout: 'side-full' })}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+                layoutMode === 'side-full'
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text)]'
+              }`}
+              title="Fullscreen video + sidebar transcript"
+            >
+              <PanelRight className="h-3 w-3" />
+              <span className="hidden sm:inline">Side Full</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ playerLayout: 'overlay' })}
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+                layoutMode === 'overlay'
+                  ? 'bg-[var(--accent)] text-white shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text)]'
+              }`}
+              title="Cinema video with centered dual-subtitle overlay"
+            >
+              <Subtitles className="h-3 w-3" />
+              <span className="hidden sm:inline">Overlay</span>
+            </button>
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
           <span className="rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/30 px-2.5 py-0.5 font-medium text-[var(--accent)]">
@@ -688,21 +761,43 @@ export function PlayerPage({
           <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-elevated)] border border-[var(--border)] px-2.5 py-0.5">
             {sourceLang.flag} {sourceLang.name} → {targetLang.flag} {targetLang.name}
           </span>
-          <span className="rounded-full bg-[var(--bg-elevated)] border border-[var(--border)] px-2.5 py-0.5 capitalize">
+          <span className="hidden md:inline rounded-full bg-[var(--bg-elevated)] border border-[var(--border)] px-2.5 py-0.5 capitalize">
             {video.transcriptSource.replace('-', ' ')}
           </span>
         </div>
       </div>
 
-      {/* Main Split View: Large Video (Left 67%) | Compact Synced Transcript (Right 33%) */}
-      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-start">
-        {/* LEFT COLUMN — Larger Video Player + Compact Controls */}
-        <div className="lg:col-span-8 lg:sticky lg:top-[76px] space-y-2.5">
+      {/* Main View — Adapts between Split, Side Full, and Overlay Cinema modes */}
+      <div
+        className={
+          isSideFull
+            ? 'flex flex-1 min-h-0 flex-col gap-3 lg:flex-row'
+            : isOverlayMode
+            ? 'mx-auto max-w-[1280px] space-y-2.5'
+            : 'grid grid-cols-1 gap-3.5 lg:grid-cols-12 lg:items-start'
+        }
+      >
+        {/* LEFT COLUMN — Video Player + Compact Controls */}
+        <div
+          className={
+            isSideFull
+              ? 'flex flex-1 min-w-0 min-h-0 flex-col gap-2.5'
+              : isOverlayMode
+              ? 'space-y-2.5'
+              : 'lg:col-span-8 lg:sticky lg:top-[76px] space-y-2.5'
+          }
+        >
           <div
             ref={playerFrameRef}
-            className="overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-black shadow-2xl"
+            className={`overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-black shadow-2xl ${
+              isSideFull ? 'flex-1 min-h-0 flex items-center justify-center' : ''
+            }`}
           >
-            <div className="relative aspect-video w-full overflow-hidden bg-black">
+            <div
+              className={`relative w-full overflow-hidden bg-black ${
+                isSideFull ? 'h-full' : 'aspect-video'
+              }`}
+            >
               {isYouTube && (
                 <>
                   {/* Crop top YouTube title bar & bottom share/more-videos/logo bar out of view */}
@@ -774,6 +869,45 @@ export function PlayerPage({
                   allow="autoplay; fullscreen; picture-in-picture"
                   allowFullScreen
                 />
+              )}
+
+              {/* Centered YouTube-Style Bilingual Subtitle Overlay (Overlay mode) */}
+              {isOverlayMode && activeCue && !showUpNext && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 sm:bottom-6">
+                  <div className="cue-card pointer-events-auto max-w-3xl rounded-2xl border border-white/15 bg-black/78 px-4 py-2.5 text-center shadow-2xl backdrop-blur-md sm:px-6 sm:py-3">
+                    {settings.displayMode !== 'translation' && (
+                      <p
+                        className="font-semibold leading-snug text-white"
+                        style={{ fontSize: `${Math.min(24, settings.fontSize + 2)}px` }}
+                      >
+                        {activeCue.text.split(/(\s+)/).map((token, idx) => {
+                          if (/^\s+$/.test(token)) return <span key={idx}>{token}</span>;
+                          return (
+                            <span
+                              key={idx}
+                              onClick={(e) => handleWordClick(e, token, activeCue)}
+                              className="cursor-pointer rounded px-0.5 hover:bg-indigo-500/40 hover:text-indigo-100 transition-colors"
+                            >
+                              {token}
+                            </span>
+                          );
+                        })}
+                      </p>
+                    )}
+                    {settings.displayMode !== 'original' && activeCue.translation && (
+                      <p
+                        className={`mt-1 leading-snug text-indigo-200 ${
+                          settings.blurTranslation ? 'translation-blurred' : ''
+                        }`}
+                        style={{
+                          fontSize: `${Math.max(13, settings.displayMode === 'translation' ? settings.fontSize + 2 : settings.fontSize)}px`,
+                        }}
+                      >
+                        {activeCue.translation}
+                      </p>
+                    )}
+                  </div>
+                </div>
               )}
 
               {/* End-of-video Up Next / Recommended Overlay */}
@@ -975,16 +1109,71 @@ export function PlayerPage({
                 <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">←</kbd> / <kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">→</kbd> Prev/Next line</span>
                 <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">R</kbd> Replay line</span>
                 <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">H</kbd> Blur/Reveal translation</span>
+                <span><kbd className="rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text)]">M</kbd> Switch layout mode</span>
               </div>
             )}
           </div>
+
+          {/* Inline Word Lookup Popover in Overlay Mode */}
+          {isOverlayMode && wordLookup && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-2.5 animate-fade-up">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-[var(--text)]">{wordLookup.word}</span>
+                  <span className="text-xs text-[var(--text-muted)]">→</span>
+                  {wordLookup.loading ? (
+                    <span className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                      <Loader2 className="h-3 w-3 animate-spin" /> Translating...
+                    </span>
+                  ) : wordLookup.failed ? (
+                    <span className="text-xs font-medium text-[var(--warning)]">
+                      Translation unavailable
+                    </span>
+                  ) : (
+                    <span className="text-sm font-semibold text-[var(--accent)]">
+                      {wordLookup.translation}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  onClick={handleSaveWord}
+                  disabled={wordLookup.loading}
+                  className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)] disabled:opacity-50 cursor-pointer"
+                >
+                  {justSavedWord === wordLookup.word.toLowerCase() ||
+                  savedWordSet.has(wordLookup.word.toLowerCase()) ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" /> Saved
+                    </>
+                  ) : (
+                    <>
+                      <Bookmark className="h-3.5 w-3.5" /> Save Word
+                    </>
+                  )}
+                </button>
+                <button
+                  onClick={() => setWordLookup(null)}
+                  className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* RIGHT COLUMN — Compact Spotify-Style Synced Bilingual Transcript (~4 visible lines, active in 2nd slot) */}
+        {/* RIGHT COLUMN — Synced Bilingual Transcript (hidden in Overlay mode, full-height in Side Full mode) */}
+        {!isOverlayMode && (
         <div
           onMouseEnter={handleTranscriptMouseEnter}
           onMouseLeave={handleTranscriptMouseLeave}
-          className="lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
+          className={
+            isSideFull
+              ? 'flex w-full lg:w-[370px] xl:w-[400px] shrink-0 min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]/95 glass-card'
+              : 'lg:col-span-4 flex flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]'
+          }
         >
           {/* Transcript Header */}
           <div className="border-b border-[var(--border)] p-2.5 space-y-2">
@@ -1226,10 +1415,12 @@ export function PlayerPage({
             </div>
           )}
 
-          {/* Scrollable Spotify-style Lyrics List — sized for ~4 visible cues */}
+          {/* Scrollable Spotify-style Lyrics List */}
           <div
             ref={transcriptContainerRef}
-            className="custom-scroll overflow-y-auto px-3 py-3 space-y-2 h-[370px] sm:h-[390px]"
+            className={`custom-scroll overflow-y-auto px-3 py-3 space-y-2 ${
+              isSideFull ? 'flex-1 min-h-0' : 'h-[370px] sm:h-[390px]'
+            }`}
           >
             {filteredCues.map((cue) => {
               const isActive = activeCue?.id === cue.id;
@@ -1324,6 +1515,7 @@ export function PlayerPage({
             )}
           </div>
         </div>
+        )}
       </div>
     </div>
   );

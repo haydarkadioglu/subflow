@@ -4,6 +4,8 @@ export type LibraryTab = 'history' | 'saved' | 'vocab' | 'cookies';
 
 export type DisplayMode = 'bilingual' | 'original' | 'translation';
 
+export type PlayerLayoutMode = 'split' | 'side-full' | 'overlay';
+
 export type ThemeMode = 'dark' | 'light';
 
 export type VideoPlatform = 'youtube' | 'vimeo' | 'dailymotion' | 'archive' | 'peertube' | 'direct';
@@ -81,6 +83,7 @@ export interface AppSettings {
   theme: ThemeMode;
   targetLang: string;
   displayMode: DisplayMode;
+  playerLayout?: PlayerLayoutMode;
   blurTranslation?: boolean;
   fontSize: number; // 14 - 22
   autoScroll: boolean;

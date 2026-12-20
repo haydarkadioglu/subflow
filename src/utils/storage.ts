@@ -20,6 +20,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'dark',
   targetLang: 'tr',
   displayMode: 'bilingual',
+  playerLayout: 'split',
   blurTranslation: false,
   fontSize: 16,
   autoScroll: true,
