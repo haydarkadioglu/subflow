@@ -1,4 +1,5 @@
-import { Home, Library, PlayCircle, Sun, Moon, AudioWaveform } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Home, Library, PlayCircle, Sun, Moon, AudioWaveform, Maximize2, Minimize2 } from 'lucide-react';
 import type { PageRoute, ThemeMode } from '../types';
 
 interface NavbarProps {
@@ -24,6 +25,22 @@ export function Navbar({
   cookieAccepted,
   onOpenCookieSettings,
 }: NavbarProps) {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleSiteFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  };
+
   const navBtn = (active: boolean) =>
     `flex items-center gap-2 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all cursor-pointer ${
       active
@@ -94,6 +111,15 @@ export function Navbar({
               style={{ backgroundColor: cookieAccepted ? 'var(--success)' : 'var(--warning)' }}
             />
             {cookieAccepted ? 'Local Save On' : 'Cookies Off'}
+          </button>
+
+          <button
+            onClick={toggleSiteFullscreen}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen mode'}
+          >
+            {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
 
           <button

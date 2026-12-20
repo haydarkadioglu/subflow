@@ -4,6 +4,7 @@ import {
   Bookmark,
   ClipboardPaste,
   Clock,
+  Download,
   Flame,
   Globe2,
   Play,
@@ -30,6 +31,8 @@ interface HomePageProps {
   vocabCount: number;
   studyStats: StudyStats;
   onOpenLibrary: () => void;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
 }
 
 export function HomePage({
@@ -43,6 +46,8 @@ export function HomePage({
   vocabCount,
   studyStats,
   onOpenLibrary,
+  canInstallApp,
+  onInstallApp,
 }: HomePageProps) {
   const [urlInput, setUrlInput] = useState('');
   const [inputError, setInputError] = useState('');
@@ -194,6 +199,20 @@ export function HomePage({
               </span>
             ))}
           </div>
+
+          {/* Standalone PWA Install Button — automatically hidden once installed */}
+          {canInstallApp && onInstallApp && (
+            <div className="mt-5 flex justify-center">
+              <button
+                type="button"
+                onClick={onInstallApp}
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white transition-all cursor-pointer shadow-sm"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Install as App
+              </button>
+            </div>
+          )}
         </form>
       </section>
 

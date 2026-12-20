@@ -55,6 +55,11 @@ const INITIAL_PROGRESS: ImportProgressState = {
   stepLabel: '',
 };
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function App() {
@@ -71,8 +76,41 @@ export function App() {
   const [importState, setImportState] = useState<ImportProgressState>(INITIAL_PROGRESS);
   const [isTranslatingLive, setIsTranslatingLive] = useState(false);
   const [liveTranslationPct, setLiveTranslationPct] = useState(0);
+  const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isAppInstalled, setIsAppInstalled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.matchMedia('(display-mode: standalone)').matches;
+  });
 
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+
+  // Capture Chrome/Edge PWA install prompt & hide button once installed
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsAppInstalled(true);
+      setInstallPromptEvent(null);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPromptEvent) return;
+    await installPromptEvent.prompt();
+    const choice = await installPromptEvent.userChoice;
+    if (choice.outcome === 'accepted') {
+      setIsAppInstalled(true);
+    }
+    setInstallPromptEvent(null);
+  };
 
   // Apply light/dark theme to <html>
   useEffect(() => {
@@ -740,6 +778,8 @@ export function App() {
             historyCount={history.length}
             vocabCount={vocab.length}
             studyStats={studyStats}
+            canInstallApp={!isAppInstalled && Boolean(installPromptEvent)}
+            onInstallApp={handleInstallApp}
             onOpenLibrary={() => {
               setLibraryTab('history');
               setRoute('library');
