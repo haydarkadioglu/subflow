@@ -191,12 +191,160 @@ export async function translateText(
   return result.text;
 }
 
+/**
+ * Merge fragmented subtitle cues into natural, complete sentences so translations
+ * have full context and trailing words aren't cut onto the next line.
+ */
+export function mergeCuesIntoSentences(rawCues: SubtitleCue[]): SubtitleCue[] {
+  if (!rawCues || rawCues.length === 0) return [];
+
+  const merged: SubtitleCue[] = [];
+  let buffer: SubtitleCue | null = null;
+
+  const endsSentence = (text: string) => /[.?!…]["')\]»”’]*\s*$/.test(text.trim());
+
+  const pushBuffer = () => {
+    if (!buffer) return;
+    merged.push({
+      id: merged.length,
+      start: Number(buffer.start.toFixed(2)),
+      end: Number(buffer.end.toFixed(2)),
+      text: buffer.text.replace(/\s+/g, ' ').trim(),
+      translation: buffer.translation,
+    });
+    buffer = null;
+  };
+
+  for (const cue of rawCues) {
+    const cleanText = cue.text.replace(/\s+/g, ' ').trim();
+    if (!cleanText) continue;
+
+    // Skip duplicate consecutive auto-caption fragments
+    if (buffer && buffer.text.toLowerCase().endsWith(cleanText.toLowerCase())) {
+      buffer.end = Math.max(buffer.end, cue.end);
+      continue;
+    }
+
+    if (!buffer) {
+      buffer = { ...cue, text: cleanText };
+      if (endsSentence(cleanText)) {
+        pushBuffer();
+      }
+      continue;
+    }
+
+    const gap = cue.start - buffer.end;
+    const combinedLen = buffer.text.length + 1 + cleanText.length;
+    const combinedDur = cue.end - buffer.start;
+
+    const shouldMerge =
+      !endsSentence(buffer.text) &&
+      gap <= 1.8 &&
+      combinedLen <= 145 &&
+      combinedDur <= 9.5;
+
+    if (shouldMerge) {
+      buffer.text = `${buffer.text} ${cleanText}`;
+      buffer.end = Math.max(buffer.end, cue.end);
+      buffer.translation = undefined;
+      if (endsSentence(buffer.text)) {
+        pushBuffer();
+      }
+    } else {
+      pushBuffer();
+      buffer = { ...cue, text: cleanText };
+      if (endsSentence(cleanText)) {
+        pushBuffer();
+      }
+    }
+  }
+
+  pushBuffer();
+  return merged;
+}
+
+/**
+ * Translate a small group of cues in a single HTTP request (client-side directly
+ * from the user's browser) using a safe delimiter, falling back to per-cue calls.
+ */
+export async function translateCueChunk(
+  cues: SubtitleCue[],
+  sourceLang: string,
+  targetLang: string
+): Promise<string[]> {
+  if (cues.length === 0) return [];
+  const src = sourceLang.split('-')[0].toLowerCase() || 'en';
+  const tgt = targetLang.split('-')[0].toLowerCase() || 'tr';
+  if (src === tgt) return cues.map((c) => c.text);
+
+  // Check cache per cue first so we only request uncached ones
+  const results: Array<string | null> = cues.map((c) => {
+    const clean = c.text.trim();
+    if (!clean) return '';
+    const cacheKey = `${src}|${tgt}|${clean.toLowerCase()}`;
+    const cached = getCachedTranslation(cacheKey);
+    return cached && cached.toLowerCase() !== clean.toLowerCase() ? cached : null;
+  });
+
+  const missingIndices = results
+    .map((v, i) => (v === null ? i : -1))
+    .filter((i) => i !== -1);
+
+  if (missingIndices.length === 0) {
+    return results.map((v) => v || '');
+  }
+
+  // Batch translate missing cues together separated by newline delimiter
+  const combined = missingIndices.map((i) => cues[i].text.trim().replace(/\n+/g, ' ')).join('\n');
+  let batchSuccess = false;
+
+  try {
+    const gUrl = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+      src
+    )}&tl=${encodeURIComponent(tgt)}&dt=t&q=${encodeURIComponent(combined)}`;
+    const gRes = await fetch(gUrl);
+    if (gRes.ok) {
+      const gData = await gRes.json();
+      if (Array.isArray(gData?.[0])) {
+        const joined = gData[0]
+          .map((part: unknown) => (Array.isArray(part) ? String(part[0] ?? '') : ''))
+          .join('');
+        const lines = joined.split(/\r?\n/).map((l: string) => l.trim());
+        if (lines.length === missingIndices.length) {
+          missingIndices.forEach((cueIdx, pos) => {
+            const tr = lines[pos];
+            const clean = cues[cueIdx].text.trim();
+            results[cueIdx] = tr || clean;
+            if (tr && tr.toLowerCase() !== clean.toLowerCase()) {
+              setCachedTranslation(`${src}|${tgt}|${clean.toLowerCase()}`, tr);
+            }
+          });
+          batchSuccess = true;
+        }
+      }
+    }
+  } catch {
+    // fall back to individual translations
+  }
+
+  if (!batchSuccess) {
+    await Promise.all(
+      missingIndices.map(async (cueIdx) => {
+        results[cueIdx] = await translateText(cues[cueIdx].text, src, tgt);
+      })
+    );
+  }
+
+  return results.map((v, i) => v || cues[i].text);
+}
+
 export async function translateCuesBatch(
   cues: SubtitleCue[],
   sourceLang: string,
   targetLang: string,
   onProgress?: (done: number, total: number, partialCues: SubtitleCue[]) => void,
-  signal?: { cancelled: boolean }
+  signal?: { cancelled: boolean },
+  maxInitial = 45
 ): Promise<SubtitleCue[]> {
   const src = sourceLang.split('-')[0].toLowerCase() || 'en';
   const tgt = targetLang.split('-')[0].toLowerCase() || 'tr';
@@ -206,23 +354,17 @@ export async function translateCuesBatch(
 
   const out: SubtitleCue[] = cues.map((c) => ({ ...c }));
   const total = out.length;
-  const limit = Math.min(total, 150);
-  const chunkSize = 5;
+  const limit = Math.min(total, maxInitial);
+  const chunkSize = 10;
 
   for (let i = 0; i < limit; i += chunkSize) {
     if (signal?.cancelled) break;
     const end = Math.min(limit, i + chunkSize);
-    await Promise.all(
-      Array.from({ length: end - i }, async (_, offset) => {
-        const idx = i + offset;
-        if (!out[idx].translation) {
-          out[idx] = {
-            ...out[idx],
-            translation: await translateText(out[idx].text, src, tgt),
-          };
-        }
-      })
-    );
+    const slice = out.slice(i, end);
+    const translations = await translateCueChunk(slice, src, tgt);
+    for (let k = 0; k < slice.length; k++) {
+      out[i + k] = { ...out[i + k], translation: translations[k] };
+    }
     onProgress?.(end, limit, [...out]);
   }
   return out;

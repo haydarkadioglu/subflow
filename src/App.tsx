@@ -26,6 +26,7 @@ import {
 import {
   buildFallbackGuideCues,
   fetchTranscriptFromApi,
+  mergeCuesIntoSentences,
   translateCuesBatch,
 } from './utils/youtube';
 import { fetchMediaMetadata, parseMediaUrl } from './utils/media';
@@ -332,14 +333,15 @@ export function App() {
 
     let record: VideoRecord;
     if (liveRes.cues.length > 0) {
+      const mergedCues = mergeCuesIntoSentences(liveRes.cues);
       setImportState((p) => ({
         ...p,
         percent: 58,
         stepIndex: 3,
-        stepLabel: `Translating ${Math.min(liveRes.cues.length, 60)} synced lines to ${getLanguageByCode(targetLang).name}...`,
+        stepLabel: `Translating first ${Math.min(mergedCues.length, 45)} of ${mergedCues.length} sentences to ${getLanguageByCode(targetLang).name}...`,
       }));
       const translatedCues = await translateCuesBatch(
-        liveRes.cues,
+        mergedCues,
         liveRes.language || sample.sourceLang,
         targetLang,
         (done, total) => {
@@ -348,7 +350,8 @@ export function App() {
             percent: 58 + (done / Math.max(1, total)) * 38,
           }));
         },
-        signal
+        signal,
+        45
       );
       if (signal.cancelled) return;
 
@@ -519,11 +522,12 @@ export function App() {
             ];
       sourceLang = 'en';
     } else {
+      cues = mergeCuesIntoSentences(cues);
       setImportState((p) => ({
         ...p,
         percent: 62,
         stepIndex: 3,
-        stepLabel: `Translating ${Math.min(cues.length, 60)} lines to ${getLanguageByCode(targetLang).name}...`,
+        stepLabel: `Translating first ${Math.min(cues.length, 45)} of ${cues.length} sentences to ${getLanguageByCode(targetLang).name}...`,
       }));
       cues = await translateCuesBatch(
         cues,
@@ -535,7 +539,8 @@ export function App() {
             percent: 62 + (done / Math.max(1, total)) * 34,
           }));
         },
-        signal
+        signal,
+        45
       );
       if (signal.cancelled) return;
     }
@@ -629,17 +634,18 @@ export function App() {
 
   const handleUploadCues = async (cues: SubtitleCue[]) => {
     if (!activeVideo) return;
+    const merged = mergeCuesIntoSentences(cues);
     setIsTranslatingLive(true);
     setLiveTranslationPct(8);
     const baseVideo: VideoRecord = {
       ...activeVideo,
-      cues,
+      cues: merged,
       transcriptSource: 'uploaded',
     };
     setActiveVideo(baseVideo);
 
     const translated = await translateCuesBatch(
-      cues,
+      merged,
       baseVideo.sourceLang,
       settings.targetLang,
       (done, total, partial) => {
@@ -647,7 +653,9 @@ export function App() {
         setActiveVideo((prev) =>
           prev && prev.videoId === baseVideo.videoId ? { ...prev, cues: partial } : prev
         );
-      }
+      },
+      undefined,
+      45
     );
 
     const updated = { ...baseVideo, cues: translated };
@@ -655,6 +663,46 @@ export function App() {
     upsertHistory(updated);
     setIsTranslatingLive(false);
   };
+
+  const handlePatchCueTranslations = useCallback(
+    (videoId: string, updates: Record<number, string>, targetLang: string) => {
+      setActiveVideo((prev) => {
+        if (!prev || prev.videoId !== videoId || prev.targetLang !== targetLang) return prev;
+        let changed = false;
+        const nextCues = prev.cues.map((c) => {
+          const tr = updates[c.id];
+          if (tr && c.translation !== tr) {
+            changed = true;
+            return { ...c, translation: tr };
+          }
+          return c;
+        });
+        if (!changed) return prev;
+        return { ...prev, cues: nextCues };
+      });
+      setHistory((prev) => {
+        const idx = prev.findIndex((v) => v.videoId === videoId);
+        if (idx === -1) return prev;
+        const current = prev[idx];
+        if (current.targetLang !== targetLang) return prev;
+        let changed = false;
+        const nextCues = current.cues.map((c) => {
+          const tr = updates[c.id];
+          if (tr && c.translation !== tr) {
+            changed = true;
+            return { ...c, translation: tr };
+          }
+          return c;
+        });
+        if (!changed) return prev;
+        const next = [...prev];
+        next[idx] = { ...current, cues: nextCues };
+        if (consent === 'accepted') saveHistory(next);
+        return next;
+      });
+    },
+    [consent]
+  );
 
   const handleResumeVideo = (video: VideoRecord, startAt?: number) => {
     const resumeRecord = startAt !== undefined ? { ...video, lastTime: startAt } : video;
@@ -714,6 +762,7 @@ export function App() {
             onUpdateSettings={handleUpdateSettings}
             onSaveVocabWord={handleSaveVocabWord}
             onUploadCues={handleUploadCues}
+            onPatchCueTranslations={handlePatchCueTranslations}
             onSelectSuggested={(sample) => handleLoadSample(sample, settings.targetLang)}
           />
         )}

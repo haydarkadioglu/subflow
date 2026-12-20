@@ -27,7 +27,7 @@ import {
 import { Dropdown } from '../components/Dropdown';
 import type { AppSettings, DisplayMode, SubtitleCue, VideoRecord, VocabWord } from '../types';
 import { TARGET_LANGUAGES, getLanguageByCode } from '../data/languages';
-import { formatTime, parseSubtitleFile, translateTextDetailed } from '../utils/youtube';
+import { formatTime, parseSubtitleFile, translateCueChunk, translateTextDetailed } from '../utils/youtube';
 import { getPlatformLabel } from '../utils/media';
 import { SAMPLE_VIDEOS, type SampleVideoDef } from '../data/samples';
 
@@ -83,6 +83,7 @@ interface PlayerPageProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onSaveVocabWord: (word: Omit<VocabWord, 'id' | 'createdAt'>) => void;
   onUploadCues: (cues: SubtitleCue[]) => void;
+  onPatchCueTranslations?: (videoId: string, updates: Record<number, string>, targetLang: string) => void;
   onSelectSuggested?: (sample: SampleVideoDef) => void;
 }
 
@@ -132,6 +133,7 @@ export function PlayerPage({
   onUpdateSettings,
   onSaveVocabWord,
   onUploadCues,
+  onPatchCueTranslations,
   onSelectSuggested,
 }: PlayerPageProps) {
   const playerContainerRef = useRef<HTMLDivElement>(null);
@@ -144,6 +146,8 @@ export function PlayerPage({
   const lastSavedTickRef = useRef<number>(0);
   const pausedByHoverRef = useRef<boolean>(false);
   const isPlayingRef = useRef<boolean>(false);
+  const bgTranslatingRef = useRef<boolean>(false);
+  const activeCueIndexRef = useRef<number>(0);
   const platform = video.platform || 'youtube';
   const isYouTube = platform === 'youtube';
   const isDirectVideo = platform === 'direct';
@@ -237,6 +241,70 @@ export function PlayerPage({
   }, [video.cues, effectiveTime]);
 
   const activeCue = activeCueIndex >= 0 ? video.cues[activeCueIndex] : null;
+  activeCueIndexRef.current = activeCueIndex >= 0 ? activeCueIndex : 0;
+
+  // Rolling background translator (runs directly from the user's browser — no API key limit!)
+  // Prioritizes sentences near the current playback position, then finishes the entire video.
+  const untranslatedCount = useMemo(
+    () => video.cues.filter((c) => !c.translation).length,
+    [video.cues]
+  );
+
+  useEffect(() => {
+    if (!onPatchCueTranslations || isTranslatingLive || untranslatedCount === 0) return;
+    if (video.sourceLang.split('-')[0].toLowerCase() === settings.targetLang.split('-')[0].toLowerCase()) return;
+    if (bgTranslatingRef.current) return;
+
+    let cancelled = false;
+    bgTranslatingRef.current = true;
+
+    const runBatch = async () => {
+      try {
+        const cues = video.cues;
+        const anchor = activeCueIndexRef.current;
+
+        // 1. Find untranslated cues starting from current playback position onward
+        let batch: SubtitleCue[] = [];
+        for (let i = anchor; i < cues.length && batch.length < 10; i++) {
+          if (!cues[i].translation) batch.push(cues[i]);
+        }
+        // 2. Otherwise wrap around to finish any earlier untranslated cues
+        if (batch.length === 0) {
+          for (let i = 0; i < Math.min(anchor, cues.length) && batch.length < 10; i++) {
+            if (!cues[i].translation) batch.push(cues[i]);
+          }
+        }
+        if (batch.length === 0 || cancelled) return;
+
+        const translations = await translateCueChunk(batch, video.sourceLang, settings.targetLang);
+        if (cancelled) return;
+
+        const updates: Record<number, string> = {};
+        batch.forEach((cue, idx) => {
+          if (translations[idx]) updates[cue.id] = translations[idx];
+        });
+
+        onPatchCueTranslations(video.videoId, updates, settings.targetLang);
+      } finally {
+        bgTranslatingRef.current = false;
+      }
+    };
+
+    const timer = window.setTimeout(runBatch, 320);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      bgTranslatingRef.current = false;
+    };
+  }, [
+    video.videoId,
+    video.sourceLang,
+    video.cues,
+    settings.targetLang,
+    isTranslatingLive,
+    untranslatedCount,
+    onPatchCueTranslations,
+  ]);
 
   // Keep a ref to latest activeCue & loopActiveCue for interval polling
   const activeCueRef = useRef(activeCue);
@@ -932,6 +1000,12 @@ export function PlayerPage({
                   <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     Translating {Math.round(translationProgress)}%
+                  </span>
+                )}
+                {!isTranslatingLive && untranslatedCount > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent)] tabular-nums">
+                    <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                    {video.cues.length - untranslatedCount}/{video.cues.length}
                   </span>
                 )}
               </div>
