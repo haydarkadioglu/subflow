@@ -169,10 +169,43 @@ export function PlayerPage({
   const [wordLookup, setWordLookup] = useState<WordLookupState | null>(null);
   const [justSavedWord, setJustSavedWord] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const hideControlsTimerRef = useRef<number | null>(null);
 
   const layoutMode: PlayerLayoutMode = settings.playerLayout || 'split';
   const isSideFull = layoutMode === 'side-full';
   const isOverlayMode = layoutMode === 'overlay';
+  const useFloatingControls = isSideFull || isOverlayMode;
+
+  const revealControls = () => {
+    setControlsVisible(true);
+    if (hideControlsTimerRef.current) {
+      window.clearTimeout(hideControlsTimerRef.current);
+    }
+    if (isPlayingRef.current) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 2400);
+    }
+  };
+
+  useEffect(() => {
+    if (!isPlaying) {
+      setControlsVisible(true);
+      if (hideControlsTimerRef.current) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+    } else if (useFloatingControls) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 2200);
+    }
+    return () => {
+      if (hideControlsTimerRef.current) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+    };
+  }, [isPlaying, useFloatingControls]);
 
   const cycleLayoutMode = () => {
     const order: PlayerLayoutMode[] = ['split', 'side-full', 'overlay'];
@@ -789,6 +822,10 @@ export function PlayerPage({
         >
           <div
             ref={playerFrameRef}
+            onMouseMove={useFloatingControls ? revealControls : undefined}
+            onMouseLeave={
+              useFloatingControls && isPlaying ? () => setControlsVisible(false) : undefined
+            }
             className={`overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-black shadow-2xl ${
               isSideFull ? 'flex-1 min-h-0 flex items-center justify-center' : ''
             }`}
@@ -873,7 +910,11 @@ export function PlayerPage({
 
               {/* Centered YouTube-Style Bilingual Subtitle Overlay (Overlay mode) */}
               {isOverlayMode && activeCue && !showUpNext && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4 sm:bottom-6">
+                <div
+                  className={`pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 transition-all duration-250 ${
+                    controlsVisible ? 'bottom-20 sm:bottom-24' : 'bottom-4 sm:bottom-6'
+                  }`}
+                >
                   <div className="cue-card pointer-events-auto max-w-3xl rounded-2xl border border-white/15 bg-black/78 px-4 py-2.5 text-center shadow-2xl backdrop-blur-md sm:px-6 sm:py-3">
                     {settings.displayMode !== 'translation' && (
                       <p
@@ -906,6 +947,140 @@ export function PlayerPage({
                         {activeCue.translation}
                       </p>
                     )}
+                  </div>
+                </div>
+              )}
+
+              {/* Auto-hiding Floating Inside-Video Controls (Side Full & Overlay modes) */}
+              {useFloatingControls && !showUpNext && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute inset-x-0 bottom-0 z-25 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-4 pb-3 pt-10 transition-opacity duration-250 ${
+                    controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+                  }`}
+                >
+                  {/* Scrub Bar */}
+                  <div className="mb-2.5 flex items-center gap-2.5">
+                    <span className="text-[11px] font-medium text-white/85 tabular-nums">
+                      {formatTime(currentTime)}
+                    </span>
+                    <div
+                      className="h-1.5 flex-1 cursor-pointer overflow-hidden rounded-full bg-white/25 hover:h-2 transition-all"
+                      onClick={(e) => {
+                        if (duration <= 0) return;
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = (e.clientX - rect.left) / rect.width;
+                        seekTo(ratio * duration);
+                        revealControls();
+                      }}
+                    >
+                      <div
+                        className="h-full rounded-full bg-indigo-400 transition-all duration-150"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-medium text-white/85 tabular-nums">
+                      {formatTime(duration)}
+                    </span>
+                  </div>
+
+                  {/* Control Buttons */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-white">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => seekTo(currentTime - 5)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
+                        title="Back 5s"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        onClick={togglePlay}
+                        className="flex h-8 items-center gap-1.5 rounded-lg bg-indigo-500 px-3 text-xs font-semibold hover:bg-indigo-400 transition-colors cursor-pointer"
+                      >
+                        {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 fill-current" />}
+                        {isPlaying ? 'Pause' : 'Play'}
+                      </button>
+                      <button
+                        onClick={() => seekTo(currentTime + 5)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
+                        title="Forward 5s"
+                      >
+                        <RotateCw className="h-3.5 w-3.5" />
+                      </button>
+                      {!isGenericEmbed && (
+                        <button
+                          onClick={toggleMute}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
+                          title={isMuted ? 'Unmute' : 'Mute'}
+                        >
+                          {isMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                        </button>
+                      )}
+                      <span className="ml-2 hidden sm:inline max-w-[260px] truncate text-xs font-medium text-white/80">
+                        {video.title}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {isOverlayMode && (
+                        <button
+                          onClick={() => onUpdateSettings({ blurTranslation: !settings.blurTranslation })}
+                          className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                            settings.blurTranslation
+                              ? 'bg-indigo-500 text-white'
+                              : 'bg-white/10 text-white/90 hover:bg-white/20'
+                          }`}
+                          title="Blur / Reveal translation (H)"
+                        >
+                          {settings.blurTranslation ? (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setLoopActiveCue((v) => !v)}
+                        className={`inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          loopActiveCue
+                            ? 'bg-indigo-500 text-white'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
+                        }`}
+                        title="Loop current line"
+                      >
+                        <Repeat className="h-3 w-3" />
+                        <span className="hidden sm:inline">Loop</span>
+                      </button>
+                      <Dropdown
+                        value={settings.playbackRate}
+                        onChange={(rate) => onUpdateSettings({ playbackRate: rate })}
+                        ariaLabel="Playback speed"
+                        size="sm"
+                        options={[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => ({
+                          value: r,
+                          label: `${r}x`,
+                        }))}
+                      />
+                      <button
+                        onClick={() => onToggleSaveVideo(video.videoId)}
+                        className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors cursor-pointer ${
+                          isSaved
+                            ? 'bg-indigo-500 text-white'
+                            : 'bg-white/10 text-white/90 hover:bg-white/20'
+                        }`}
+                        title={isSaved ? 'Saved' : 'Save video'}
+                      >
+                        <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} />
+                      </button>
+                      <button
+                        onClick={handleFullscreen}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 transition-colors cursor-pointer"
+                        title="Toggle fullscreen (keeps subtitles visible)"
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -959,7 +1134,8 @@ export function PlayerPage({
             </div>
           </div>
 
-          {/* Compact Video Info + Progress + Controls */}
+          {/* Compact Video Info + Progress + Controls (shown below video in Split mode) */}
+          {!useFloatingControls && (
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -1113,6 +1289,7 @@ export function PlayerPage({
               </div>
             )}
           </div>
+          )}
 
           {/* Inline Word Lookup Popover in Overlay Mode */}
           {isOverlayMode && wordLookup && (
